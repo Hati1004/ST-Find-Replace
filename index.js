@@ -108,9 +108,9 @@
        </div>`);
     const cb = ui('floating');
     cb.checked = !!prefs.floating;
-    cb.addEventListener('change', () => { prefs.floating = cb.checked; savePrefs(); applyFloating(); });
+    cb.addEventListener('change', () => { prefs.floating = cb.checked; savePrefs(); applyFloating(); syncIconBtn(); });
     ui('open').addEventListener('click', () => toggle(true));
-    ui('reset').addEventListener('click', () => { prefs.pos = null; prefs.floating = true; cb.checked = true; savePrefs(); applyFloating(); notify('버튼 위치를 초기화했어요.', 'success'); });
+    ui('reset').addEventListener('click', () => { prefs.pos = null; prefs.floating = true; cb.checked = true; savePrefs(); applyFloating(); syncIconBtn(); notify('버튼 위치를 초기화했어요.', 'success'); });
     return true;
   }
   function mountMenus(tries = 0) {
@@ -261,6 +261,28 @@
     setEditorValue('');
   }
 
+  function syncIconBtn() {
+    const b = ui('icon');
+    if (b) b.textContent = prefs.floating ? '아이콘 끄기' : '아이콘 켜기';
+    const cb = ui('floating');
+    if (cb) cb.checked = !!prefs.floating;
+  }
+  function toggleIcon() {
+    prefs.floating = !prefs.floating;
+    savePrefs(); applyFloating(); syncIconBtn();
+    notify(prefs.floating ? '오른쪽 아이콘을 켰어요.' : '오른쪽 아이콘을 껐어요. 마법봉 메뉴나 확장 설정에서 열 수 있어요.', 'info');
+  }
+  // 모바일 주소창/키보드로 화면이 가려지는 문제 보정
+  function fitViewport() {
+    const panel = ui('panel');
+    if (!panel) return;
+    const vv = window.visualViewport;
+    if (vv) {
+      panel.style.setProperty('--stfr-vh', `${vv.height}px`);
+      panel.style.top = `${vv.offsetTop}px`;
+    }
+  }
+
   function toggleFind(force) {
     const box = ui('findbox');
     box.hidden = force === undefined ? !box.hidden : !force;
@@ -270,7 +292,7 @@
     const panel = ui('panel');
     const show = force ?? panel.hidden;
     panel.hidden = !show;
-    if (show) { updateInfo(); updateCount(); }
+    if (show) { fitViewport(); updateInfo(); updateCount(); }
   }
 
   function init() {
@@ -288,6 +310,7 @@
           <button id="stfr-copy" type="button">전체 복사</button>
           <button id="stfr-save" type="button">TXT 저장</button>
           <button id="stfr-clear" type="button">내용 지우기</button>
+          <button id="stfr-icon" type="button"></button>
         </div>
         <div id="stfr-findbox" class="stfr-find">
           <div class="stfr-cols">
@@ -323,6 +346,10 @@
     ui('copy').addEventListener('click', copyAll);
     ui('save').addEventListener('click', saveTxt);
     ui('clear').addEventListener('click', clearAll);
+    ui('icon').addEventListener('click', toggleIcon);
+    syncIconBtn();
+    window.visualViewport?.addEventListener('resize', fitViewport);
+    window.visualViewport?.addEventListener('scroll', fitViewport);
     ui('next').addEventListener('click', () => findNext());
     ui('one').addEventListener('click', replaceOne);
     ui('all').addEventListener('click', replaceAll);
