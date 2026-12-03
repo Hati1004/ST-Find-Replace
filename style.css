@@ -1,0 +1,18 @@
+#stfr-launch {position:fixed;right:20px;bottom:95px;z-index:1100;padding:9px 13px;border:1px solid var(--SmartThemeBorderColor,#888);border-radius:12px;background:var(--SmartThemeBlurTintColor,#29252d);color:var(--SmartThemeBodyColor,#fff);font-size:13px;cursor:pointer;box-shadow:0 2px 10px #0002}
+#stfr-panel {position:fixed;right:20px;bottom:145px;width:min(390px,calc(100vw - 24px));max-height:calc(100dvh - 165px);overflow:auto;z-index:11010;background:var(--SmartThemeBlurTintColor,#222);color:var(--SmartThemeBodyColor,#fff);border:1px solid var(--SmartThemeBorderColor,#888);border-radius:12px;box-shadow:0 8px 30px #0006;font-size:14px}
+#stfr-panel[hidden] {display:none!important}
+#stfr-panel .stfr-head {display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--SmartThemeBorderColor,#777)}
+#stfr-panel .stfr-body {padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+#stfr-panel label {font-weight:600;font-size:13px}
+#stfr-panel textarea,#stfr-panel select {width:100%;box-sizing:border-box;border-radius:7px;border:1px solid var(--SmartThemeBorderColor,#888);background:var(--SmartThemeInputBGColor,#333);color:var(--SmartThemeBodyColor,#fff);padding:8px;resize:vertical;font:inherit;min-height:36px}
+#stfr-panel textarea {min-height:75px;white-space:pre-wrap}
+#stfr-panel .stfr-check {display:flex;align-items:center;gap:8px;font-weight:400}
+#stfr-panel .stfr-check input {width:auto}
+#stfr-panel .stfr-note {font-size:12px;opacity:.8;line-height:1.5}
+#stfr-status {font-size:12px;min-height:18px}
+#stfr-panel .stfr-actions {display:flex;flex-wrap:wrap;gap:7px}
+#stfr-panel button {color:inherit;border:1px solid var(--SmartThemeBorderColor,#888);background:transparent;border-radius:7px;padding:7px 9px;cursor:pointer}
+#stfr-panel .stfr-head button {font-size:22px;line-height:1;border:0}
+#stfr-panel button.stfr-primary {background:var(--SmartThemeQuoteColor,#b36884);color:#fff}
+#chat .mes.stfr-found {outline:2px solid #ffbe55;outline-offset:-2px}
+@media(max-width:600px){#stfr-launch{bottom:75px;right:10px}#stfr-panel{right:8px;bottom:122px;max-height:calc(100dvh - 145px)}}
