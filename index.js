@@ -81,7 +81,7 @@
     if (!menu) return false;
     menu.insertAdjacentHTML('beforeend',
       `<div id="stfr-wand" class="list-group-item flex-container flexGap5" title="텍스트 편집기">
-         <div class="fa-solid fa-pen-to-square extensionsMenuExtensionButton"></div><span>텍스트 편집기</span>
+         <div class="fa-solid fa-pen-to-square extensionsMenuExtensionButton"></div>텍스트 편집기
        </div>`);
     $('#stfr-wand').addEventListener('click', () => toggle(true));
     return true;
@@ -245,15 +245,6 @@
     catch { notify('복사에 실패했어요. 전체 선택 후 직접 복사하세요.', 'error'); }
   }
   function selectAll() { const ta = editor(); ta.focus(); ta.select(); }
-  function saveTxt() {
-    const blob = new Blob([editor().value], { type: 'text/plain;charset=utf-8' });
-    const a = document.createElement('a');
-    const d = new Date(), p = (n) => String(n).padStart(2, '0');
-    a.href = URL.createObjectURL(blob);
-    a.download = `text_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.txt`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  }
   function clearAll() {
     if (!editor().value) return;
     if (!window.confirm('편집기 내용을 모두 지울까요?\n(교체 취소로 되돌릴 수 있어요)')) return;
@@ -303,12 +294,11 @@
     document.body.insertAdjacentHTML('beforeend', `
       <button id="stfr-launch" type="button" title="텍스트 편집기 (Ctrl+H)" aria-label="텍스트 편집기"><i class="fa-solid fa-pen-to-square"></i></button>
       <section id="stfr-panel" role="dialog" aria-label="텍스트 편집기" hidden>
-        <div class="stfr-head"><strong>텍스트 편집기</strong><button id="stfr-close" type="button" aria-label="닫기">✕</button></div>
+        <div class="stfr-head"><div class="stfr-title"><strong>텍스트 편집기</strong><span id="stfr-info"></span></div><button id="stfr-close" type="button" aria-label="닫기">✕</button></div>
         <div class="stfr-toolbar">
           <button id="stfr-toggle-find" type="button">찾기 / 바꾸기 (Ctrl+H)</button>
           <button id="stfr-selall" type="button">전체 선택</button>
           <button id="stfr-copy" type="button">전체 복사</button>
-          <button id="stfr-save" type="button">TXT 저장</button>
           <button id="stfr-clear" type="button">내용 지우기</button>
           <button id="stfr-icon" type="button"></button>
         </div>
@@ -327,7 +317,6 @@
           </div>
         </div>
         <div class="stfr-editorwrap"><textarea id="stfr-editor" spellcheck="false" placeholder="여기에 텍스트를 붙여넣거나 입력하세요."></textarea></div>
-        <div class="stfr-foot"><span id="stfr-info"></span><span>내용은 현재 브라우저에만 임시 보관됩니다. 복사하거나 TXT로 저장하세요.</span></div>
       </section>`);
 
     editor().value = saved;
@@ -344,7 +333,6 @@
     ui('toggle-find').addEventListener('click', () => toggleFind());
     ui('selall').addEventListener('click', selectAll);
     ui('copy').addEventListener('click', copyAll);
-    ui('save').addEventListener('click', saveTxt);
     ui('clear').addEventListener('click', clearAll);
     ui('icon').addEventListener('click', toggleIcon);
     syncIconBtn();

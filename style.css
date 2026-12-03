@@ -1,7 +1,7 @@
 #stfr-launch{position:fixed;left:auto;top:55%;right:8px;z-index:11000;width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--SmartThemeBorderColor,#888);border-radius:50%;background:var(--SmartThemeBlurTintColor,#29252d);color:var(--SmartThemeBodyColor,#fff);font-size:17px;cursor:pointer;box-shadow:0 2px 10px #0004;touch-action:none;user-select:none;-webkit-user-select:none}
 #stfr-launch[hidden]{display:none!important}
 
-#stfr-panel{position:fixed;left:0;top:0;width:100%;height:var(--stfr-vh,100dvh);z-index:20000;display:flex;flex-direction:column;box-sizing:border-box;background:#fdf8ef!important;color:#222!important;font-size:14px;padding-top:env(safe-area-inset-top,0px);padding-bottom:calc(env(safe-area-inset-bottom,0px) + 8px);overflow:hidden}
+#stfr-panel{position:fixed;left:0;top:0;width:100%;height:var(--stfr-vh,100dvh);z-index:20000;display:flex;flex-direction:column;box-sizing:border-box;background:#fdf8ef!important;color:#222!important;font-size:14px;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);overflow:hidden}
 #stfr-panel[hidden]{display:none!important}
 #stfr-panel *{box-sizing:border-box}
 
@@ -26,7 +26,7 @@
 #stfr-panel textarea:focus{border-color:var(--SmartThemeQuoteColor,#f08ab0);box-shadow:0 0 0 2px color-mix(in srgb,var(--SmartThemeQuoteColor,#f08ab0) 55%,transparent)}
 #stfr-find,#stfr-replace{min-height:60px;height:60px;white-space:pre-wrap}
 
-#stfr-panel .stfr-editorwrap{flex:1 1 auto;min-height:0;padding:10px 14px;display:flex}
+#stfr-panel .stfr-editorwrap{flex:1 1 auto;min-height:0;padding:10px 14px 14px;display:flex}
 #stfr-editor{flex:1 1 auto;height:100%!important;min-height:120px;resize:none!important;font-size:15px;line-height:1.7;white-space:pre-wrap;word-wrap:break-word;overflow:auto}
 
 #stfr-panel .stfr-foot{display:flex;padding-bottom:4px;justify-content:space-between;gap:12px;padding:8px 14px 10px;font-size:11.5px;opacity:.75;flex:0 0 auto}
@@ -37,3 +37,8 @@
   #stfr-panel .stfr-foot{flex-direction:column;gap:2px}
   #stfr-panel button{padding:8px 10px;font-size:13px}
 }
+
+#stfr-panel .stfr-title{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+#stfr-info{font-size:12px;opacity:.7;font-weight:400}
+#stfr-wand{cursor:pointer;color:var(--SmartThemeBodyColor,inherit)!important;opacity:1!important}
+#stfr-wand .extensionsMenuExtensionButton{opacity:1!important}
