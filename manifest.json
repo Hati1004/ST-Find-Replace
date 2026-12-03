@@ -1,11 +1,11 @@
 {
-  "display_name": "Find & Replace (Multiline)",
+  "display_name": "Find & Replace (Text Editor)",
   "loading_order": 50,
   "requires": [],
   "optional": [],
   "js": "index.js",
   "css": "style.css",
   "author": "Hati1004",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "minimum_client_version": "1.19.0"
 }

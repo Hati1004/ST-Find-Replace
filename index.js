@@ -1,16 +1,15 @@
 (() => {
   'use strict';
-  if (window.__stMultilineReplaceLoaded) return;
-  window.__stMultilineReplaceLoaded = true;
+  if (window.__stTextEditorFRLoaded) return;
+  window.__stTextEditorFRLoaded = true;
 
   const ID = 'stfr';
-  let lastFocused = null;
-  let snapshot = null;
   const $ = (selector) => document.querySelector(selector);
   const ui = (part) => $(`#${ID}-${part}`);
 
-  // ---- 설정 저장 (브라우저 localStorage, 실패해도 동작) ----
+  // ---- 저장 (브라우저 localStorage, 실패해도 동작) ----
   const LS_KEY = 'stfr_settings';
+  const LS_TEXT = 'stfr_text';
   const defaultPrefs = () => ({ floating: true, pos: null });
   function loadPrefs() {
     try { return Object.assign(defaultPrefs(), JSON.parse(localStorage.getItem(LS_KEY) || '{}')); }
@@ -19,8 +18,15 @@
   function savePrefs() { try { localStorage.setItem(LS_KEY, JSON.stringify(prefs)); } catch { /* ignore */ } }
   let prefs = loadPrefs();
   let suppressClick = false;
+  let saveTimer = null;
+  const undoStack = [];
 
-  // ---- 떠 있는 버튼: 화면 안으로 항상 보정 + 드래그 이동 ----
+  function notify(message, type = 'info') {
+    if (window.toastr?.[type]) window.toastr[type](message, '텍스트 편집기');
+    else console.log(`[ST Text Editor] ${message}`);
+  }
+
+  // ---- 떠 있는 버튼 ----
   function applyFloating() {
     const btn = ui('launch');
     if (!btn) return;
@@ -68,20 +74,18 @@
     btn.addEventListener('pointercancel', end);
   }
 
-  // ---- 마법봉(확장) 메뉴 항목 ----
+  // ---- 마법봉(확장) 메뉴 / 확장 설정 ----
   function addWandMenu() {
     if ($('#stfr-wand')) return true;
     const menu = $('#extensionsMenu');
     if (!menu) return false;
     menu.insertAdjacentHTML('beforeend',
-      `<div id="stfr-wand" class="list-group-item flex-container flexGap5" title="찾기 및 바꾸기">
-         <div class="fa-solid fa-magnifying-glass extensionsMenuExtensionButton"></div><span>찾기/바꾸기</span>
+      `<div id="stfr-wand" class="list-group-item flex-container flexGap5" title="텍스트 편집기">
+         <div class="fa-solid fa-pen-to-square extensionsMenuExtensionButton"></div><span>텍스트 편집기</span>
        </div>`);
     $('#stfr-wand').addEventListener('click', () => toggle(true));
     return true;
   }
-
-  // ---- 확장 설정 패널 ----
   function addSettings() {
     if ($('#stfr-settings')) return true;
     const host = $('#extensions_settings2') || $('#extensions_settings');
@@ -90,12 +94,12 @@
       `<div id="stfr-settings" class="extension_container">
          <div class="inline-drawer">
            <div class="inline-drawer-toggle inline-drawer-header">
-             <b>찾기 / 바꾸기</b>
+             <b>텍스트 편집기 (찾기/바꾸기)</b>
              <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
            </div>
            <div class="inline-drawer-content">
              <div class="flex-container">
-               <div id="stfr-open" class="menu_button menu_button_icon"><i class="fa-solid fa-magnifying-glass"></i><span>열기</span></div>
+               <div id="stfr-open" class="menu_button menu_button_icon"><i class="fa-solid fa-pen-to-square"></i><span>열기</span></div>
                <div id="stfr-reset" class="menu_button menu_button_icon"><i class="fa-solid fa-arrows-rotate"></i><span>버튼 위치 초기화</span></div>
              </div>
              <label class="checkbox_label"><input id="stfr-floating" type="checkbox"><span>떠 있는 버튼 표시</span></label>
@@ -114,242 +118,230 @@
     if ((!a || !b) && tries < 20) setTimeout(() => mountMenus(tries + 1), 500);
   }
 
-  function notify(message, type = 'info') {
-    if (window.toastr?.[type]) window.toastr[type](message, '찾기 / 바꾸기');
-    else console.log(`[ST Find Replace] ${message}`);
+  // ---- 편집기 로직 ----
+  const editor = () => ui('editor');
+  const norm = (s) => s.replace(/\r\n?/g, '\n');
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function opts() {
+    return { find: norm(ui('find').value), replacement: norm(ui('replace').value), cs: ui('case').checked };
   }
+  function makeRe(find, cs) { return new RegExp(escapeRe(find), cs ? 'g' : 'gi'); }
 
-  function context() {
-    return window.SillyTavern?.getContext?.();
-  }
-
-  function editable(el) {
-    if (!el || el.closest?.(`#${ID}-panel`)) return false;
-    return el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && /^(text|search|url)$/.test(el.type));
-  }
-
-  // Support true newlines typed with Enter and literal \\n sequences.
-  function patternText(s) {
-    return s.replace(/\r\n?/g, '\n').replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n');
-  }
-
-  function occurrences(text, needle, caseSensitive) {
-    if (!needle) return 0;
-    const source = caseSensitive ? text : text.toLocaleLowerCase();
-    const target = caseSensitive ? needle : needle.toLocaleLowerCase();
-    let count = 0, pos = 0;
-    while ((pos = source.indexOf(target, pos)) !== -1) {
-      count++;
-      pos += Math.max(1, target.length);
-    }
-    return count;
-  }
-
-  function replaceLiteral(text, find, replacement, caseSensitive, single = false, from = 0) {
-    if (!find) return { text, count: 0, index: -1 };
-    const haystack = caseSensitive ? text : text.toLocaleLowerCase();
-    const needle = caseSensitive ? find : find.toLocaleLowerCase();
-    if (single) {
-      let index = haystack.indexOf(needle, from);
-      if (index < 0 && from > 0) index = haystack.indexOf(needle);
-      return index < 0 ? { text, count: 0, index: -1 } : {
-        text: text.slice(0, index) + replacement + text.slice(index + find.length), count: 1, index,
-      };
-    }
-    let output = '', cursor = 0, count = 0, index;
-    while ((index = haystack.indexOf(needle, cursor)) !== -1) {
-      output += text.slice(cursor, index) + replacement;
-      cursor = index + find.length;
-      count++;
-    }
-    return { text: count ? output + text.slice(cursor) : text, count, index: -1 };
-  }
-
-  function selectedScope() { return ui('scope').value; }
-  function targetInput() {
-    if (editable(lastFocused) && lastFocused.isConnected) return lastFocused;
-    const composer = $('#send_textarea');
-    return editable(composer) ? composer : null;
-  }
-  function options() {
-    return {
-      find: patternText(ui('find').value),
-      replacement: patternText(ui('replace').value),
-      caseSensitive: ui('case').checked,
-    };
-  }
-  function setStatus(s) { ui('status').textContent = s; }
-  function entries() {
-    const ctx = context();
-    return Array.isArray(ctx?.chat) ? ctx.chat.map((message, index) => ({ message, index })).filter(({ message }) => typeof message?.mes === 'string') : [];
+  function updateInfo() {
+    const text = editor().value;
+    const lines = text.length ? text.split('\n').length : 0;
+    ui('info').textContent = `${text.length.toLocaleString()}자 · ${lines.toLocaleString()}줄`;
   }
   function updateCount() {
-    const { find, caseSensitive } = options();
-    if (!find) { setStatus('찾을 문자열을 입력하세요.'); return; }
-    if (selectedScope() === 'input') {
-      const input = targetInput();
-      if (!input) { setStatus('편집할 텍스트 입력창이 없습니다.'); return; }
-      setStatus(`입력창: ${occurrences(input.value.replace(/\r\n?/g, '\n'), find, caseSensitive)}개 발견`);
-    } else {
-      const list = entries();
-      const total = list.reduce((sum, x) => sum + occurrences(x.message.mes.replace(/\r\n?/g, '\n'), find, caseSensitive), 0);
-      setStatus(`현재 채팅 ${list.length}개 메시지에서 ${total}개 발견 (메시지 본문만 검색)`);
-    }
+    const { find, cs } = opts();
+    const el = ui('count');
+    if (!find) { el.textContent = ''; return 0; }
+    const n = (editor().value.match(makeRe(find, cs)) || []).length;
+    el.textContent = `${n}개 발견`;
+    return n;
   }
-  function setInputValue(input, value, at) {
-    const originalSetter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set;
-    if (originalSetter) originalSetter.call(input, value);
-    else input.value = value;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.focus();
-    if (typeof at === 'number') input.setSelectionRange(at, at);
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { try { localStorage.setItem(LS_TEXT, editor().value); } catch { /* ignore */ } }, 300);
   }
-  async function refreshMessages(ctx, indices) {
-    for (const i of indices) {
-      try { ctx.updateMessageBlock?.(i, ctx.chat[i]); }
-      catch (error) { console.warn('[ST Find Replace] re-render failed', i, error); }
-    }
-    if (typeof ctx.saveChat !== 'function') throw new Error('이 실리태번 버전에서 saveChat을 찾지 못했습니다.');
-    await ctx.saveChat();
+  function onEditorChange() { updateInfo(); updateCount(); scheduleSave(); }
+
+  function setEditorValue(value, selStart, selEnd) {
+    const ta = editor();
+    ta.value = value;
+    if (typeof selStart === 'number') ta.setSelectionRange(selStart, selEnd ?? selStart);
+    onEditorChange();
   }
-  function verifyContext() {
-    const ctx = context();
-    if (!ctx || !Array.isArray(ctx.chat) || typeof ctx.saveChat !== 'function' || typeof ctx.updateMessageBlock !== 'function') {
-      notify('채팅 수정 API에 접근할 수 없습니다.', 'error');
-      return null;
-    }
-    return ctx;
+  function pushUndo() {
+    const ta = editor();
+    undoStack.push({ text: ta.value, s: ta.selectionStart, e: ta.selectionEnd });
+    if (undoStack.length > 30) undoStack.shift();
   }
-  async function apply(all) {
-    const { find, replacement, caseSensitive } = options();
-    if (!find) { notify('찾을 문자열을 입력하세요.', 'warning'); return; }
-    const scope = selectedScope();
-    if (scope === 'input') {
-      const input = targetInput();
-      if (!input) { notify('대상 입력창을 찾지 못했습니다.', 'warning'); return; }
-      const before = input.value;
-      const cursor = input.selectionStart ?? 0;
-      const result = replaceLiteral(before, find, replacement, caseSensitive, !all, cursor);
-      if (!result.count) { notify('일치하는 내용이 없습니다.', 'info'); return; }
-      snapshot = { scope: 'input', input, before, after: result.text };
-      setInputValue(input, result.text, all ? undefined : result.index + replacement.length);
-      setStatus(`${result.count}개 변경 완료. 되돌리기 가능.`);
-      return;
-    }
-    const ctx = verifyContext();
-    if (!ctx) return;
-    const list = entries();
-    const changes = [];
-    for (const { message, index } of list) {
-      const result = replaceLiteral(message.mes, find, replacement, caseSensitive, !all);
-      if (result.count) {
-        changes.push({ index, before: message.mes, after: result.text, count: result.count });
-        if (!all) break;
-      }
-    }
-    if (!changes.length) { notify('일치하는 내용이 없습니다.', 'info'); return; }
-    const total = changes.reduce((n, x) => n + x.count, 0);
-    if (!window.confirm(`현재 채팅에서 ${changes.length}개 메시지, 총 ${total}곳을 변경할까요?\n변경 전 채팅 백업을 권장합니다.`)) return;
-    const chatRef = ctx.chat;
-    const chatId = `${ctx.characterId ?? ''}:${ctx.groupId ?? ''}:${ctx.chatId ?? ''}`;
-    snapshot = { scope: 'chat', chatRef, chatId, changes };
-    changes.forEach(({ index, after }) => { ctx.chat[index].mes = after; });
-    try {
-      await refreshMessages(ctx, changes.map(x => x.index));
-      setStatus(`${changes.length}개 메시지에서 ${total}곳 변경 완료. 되돌리기 가능.`);
-    } catch (error) {
-      console.error(error);
-      notify(`저장 중 오류: ${error.message}`, 'error');
-    }
+
+  // 선택 위치로 스크롤 (줄바꿈 포함 정확 계산)
+  function scrollToIndex(ta, idx) {
+    const cs = getComputedStyle(ta);
+    const mirror = document.createElement('div');
+    ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'tabSize',
+      'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'].forEach(k => { mirror.style[k] = cs[k]; });
+    Object.assign(mirror.style, {
+      position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px',
+      boxSizing: 'border-box', width: `${ta.clientWidth}px`, whiteSpace: 'pre-wrap', wordWrap: 'break-word', overflowWrap: 'break-word',
+    });
+    mirror.textContent = ta.value.slice(0, idx);
+    const marker = document.createElement('span');
+    marker.textContent = '\u200b';
+    mirror.appendChild(marker);
+    document.body.appendChild(mirror);
+    const y = marker.offsetTop;
+    document.body.removeChild(mirror);
+    ta.scrollTop = Math.max(0, y - ta.clientHeight / 3);
   }
-  async function undo() {
-    if (!snapshot) { notify('되돌릴 작업이 없습니다.', 'info'); return; }
-    if (snapshot.scope === 'input') {
-      if (!snapshot.input.isConnected || snapshot.input.value !== snapshot.after) {
-        notify('입력창이 바뀌어 안전하게 되돌릴 수 없습니다.', 'warning'); return;
-      }
-      setInputValue(snapshot.input, snapshot.before);
-    } else {
-      const ctx = verifyContext();
-      if (!ctx) return;
-      if (ctx.chat !== snapshot.chatRef || snapshot.changes.some(x => ctx.chat[x.index]?.mes !== x.after)) {
-        notify('채팅이 바뀌었거나 메시지가 수정되어 되돌릴 수 없습니다.', 'warning'); return;
-      }
-      snapshot.changes.forEach(x => { ctx.chat[x.index].mes = x.before; });
-      try { await refreshMessages(ctx, snapshot.changes.map(x => x.index)); }
-      catch (error) { notify(`되돌리기 저장 오류: ${error.message}`, 'error'); return; }
-    }
-    snapshot = null;
-    setStatus('이전 변경을 되돌렸습니다.');
+
+  function selectMatch(index, length) {
+    const ta = editor();
+    ta.focus();
+    ta.setSelectionRange(index, index + length);
+    scrollToIndex(ta, index);
   }
-  function findNext() {
-    const { find, caseSensitive } = options();
-    if (!find) { notify('찾을 문자열을 입력하세요.', 'warning'); return; }
-    if (selectedScope() === 'input') {
-      const input = targetInput();
-      if (!input) return;
-      const source = caseSensitive ? input.value : input.value.toLocaleLowerCase();
-      const needle = caseSensitive ? find : find.toLocaleLowerCase();
-      let index = source.indexOf(needle, input.selectionEnd ?? 0);
-      if (index < 0) index = source.indexOf(needle);
-      if (index < 0) { notify('검색 결과가 없습니다.'); return; }
-      input.focus(); input.setSelectionRange(index, index + find.length);
-      setStatus(`입력창의 ${index + 1}번째 문자 위치에서 발견`);
-    } else {
-      const list = entries();
-      const item = list.find(({ message }) => occurrences(message.mes, find, caseSensitive) > 0);
-      if (!item) { notify('검색 결과가 없습니다.'); return; }
-      const block = document.querySelector(`#chat .mes[mesid="${item.index}"], #chat .mes[data-message-id="${item.index}"]`);
-      if (block) { block.scrollIntoView({ behavior: 'smooth', block: 'center' }); block.classList.add('stfr-found'); setTimeout(() => block.classList.remove('stfr-found'), 1700); }
-      setStatus(`첫 검색 결과: ${item.index + 1}번째 메시지${block ? '' : ' (화면에 로드되지 않은 메시지)'}`);
-    }
+
+  function findNext(silent = false) {
+    const { find, cs } = opts();
+    if (!find) { if (!silent) notify('찾을 내용을 입력하세요.', 'warning'); return false; }
+    const ta = editor();
+    const re = makeRe(find, cs);
+    re.lastIndex = ta.selectionEnd ?? 0;
+    let m = re.exec(ta.value);
+    let wrapped = false;
+    if (!m) { re.lastIndex = 0; m = re.exec(ta.value); wrapped = true; }
+    if (!m) { ui('count').textContent = '0개 발견'; if (!silent) notify('검색 결과가 없습니다.'); return false; }
+    selectMatch(m.index, m[0].length);
+    if (wrapped && !silent) notify('처음부터 다시 찾았어요.');
+    return true;
+  }
+
+  function replaceOne() {
+    const { find, replacement, cs } = opts();
+    if (!find) { notify('찾을 내용을 입력하세요.', 'warning'); return; }
+    const ta = editor();
+    const s = ta.selectionStart, e = ta.selectionEnd;
+    const sel = ta.value.slice(s, e);
+    const isMatch = e - s === find.length && (cs ? sel === find : sel.toLowerCase() === find.toLowerCase());
+    if (!isMatch) { findNext(); return; } // 먼저 선택부터
+    pushUndo();
+    const next = ta.value.slice(0, s) + replacement + ta.value.slice(e);
+    setEditorValue(next, s + replacement.length);
+    const before = updateCount();
+    if (!findNext(true)) ui('count').textContent = `1개 바꿈 · ${before}개 남음`;
+  }
+
+  function replaceAll() {
+    const { find, replacement, cs } = opts();
+    if (!find) { notify('찾을 내용을 입력하세요.', 'warning'); return; }
+    const ta = editor();
+    const re = makeRe(find, cs);
+    let count = 0;
+    const next = ta.value.replace(re, () => { count++; return replacement; });
+    if (!count) { notify('일치하는 내용이 없습니다.'); return; }
+    pushUndo();
+    setEditorValue(next);
+    ui('count').textContent = `${count}개 바꿈`;
+  }
+
+  function undo() {
+    const last = undoStack.pop();
+    if (!last) { notify('취소할 작업이 없습니다.'); return; }
+    setEditorValue(last.text, last.s, last.e);
+    ui('count').textContent = '교체를 취소했어요.';
+  }
+
+  async function copyAll() {
+    const text = editor().value;
+    try { await navigator.clipboard.writeText(text); notify('전체 복사했어요.', 'success'); return; }
+    catch { /* fallback */ }
+    const ta = editor();
+    ta.focus(); ta.select();
+    try { document.execCommand('copy'); notify('전체 복사했어요.', 'success'); }
+    catch { notify('복사에 실패했어요. 전체 선택 후 직접 복사하세요.', 'error'); }
+  }
+  function selectAll() { const ta = editor(); ta.focus(); ta.select(); }
+  function saveTxt() {
+    const blob = new Blob([editor().value], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    const d = new Date(), p = (n) => String(n).padStart(2, '0');
+    a.href = URL.createObjectURL(blob);
+    a.download = `text_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.txt`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  function clearAll() {
+    if (!editor().value) return;
+    if (!window.confirm('편집기 내용을 모두 지울까요?\n(교체 취소로 되돌릴 수 있어요)')) return;
+    pushUndo();
+    setEditorValue('');
+  }
+
+  function toggleFind(force) {
+    const box = ui('findbox');
+    box.hidden = force === undefined ? !box.hidden : !force;
+    if (!box.hidden) { ui('find').focus(); updateCount(); }
   }
   function toggle(force) {
     const panel = ui('panel');
     const show = force ?? panel.hidden;
     panel.hidden = !show;
-    if (show) { ui('find').focus(); updateCount(); }
+    if (show) { updateInfo(); updateCount(); }
   }
+
   function init() {
     if (ui('panel')) return;
+    let saved = '';
+    try { saved = localStorage.getItem(LS_TEXT) || ''; } catch { /* ignore */ }
+
     document.body.insertAdjacentHTML('beforeend', `
-      <button id="stfr-launch" type="button" title="찾기 및 바꾸기 (Ctrl+H)" aria-label="찾기 및 바꾸기"><i class="fa-solid fa-magnifying-glass"></i></button>
-      <section id="stfr-panel" role="dialog" aria-label="찾기 및 바꾸기" hidden>
-        <div class="stfr-head"><strong>찾기 및 바꾸기</strong><button id="stfr-close" type="button" aria-label="닫기">×</button></div>
-        <div class="stfr-body">
-          <label for="stfr-scope">적용 범위</label>
-          <select id="stfr-scope"><option value="chat">현재 채팅 전체 (메시지 본문)</option><option value="input">현재 텍스트 입력창</option></select>
-          <label for="stfr-find">찾을 내용</label>
-          <textarea id="stfr-find" rows="3" placeholder="찾을 텍스트 (Enter로 줄바꿈 가능)"></textarea>
-          <label for="stfr-replace">바꿀 내용</label>
-          <textarea id="stfr-replace" rows="3" placeholder="바꿀 텍스트 (Enter로 줄바꿈 가능)"></textarea>
-          <label class="stfr-check"><input id="stfr-case" type="checkbox" /> 대/소문자 구분</label>
-          <div class="stfr-note">Enter로 여러 줄 입력하거나 \\n을 줄바꿈으로 사용할 수 있어요. \\n 글자 자체를 찾는 기능은 지원하지 않습니다.</div>
-          <div id="stfr-status" role="status"></div>
-          <div class="stfr-actions"><button id="stfr-next" type="button">다음 찾기</button><button id="stfr-one" type="button">하나 바꾸기</button><button id="stfr-all" type="button" class="stfr-primary">모두 바꾸기</button><button id="stfr-undo" type="button">되돌리기</button></div>
+      <button id="stfr-launch" type="button" title="텍스트 편집기 (Ctrl+H)" aria-label="텍스트 편집기"><i class="fa-solid fa-pen-to-square"></i></button>
+      <section id="stfr-panel" role="dialog" aria-label="텍스트 편집기" hidden>
+        <div class="stfr-head"><strong>텍스트 편집기</strong><button id="stfr-close" type="button" aria-label="닫기">✕</button></div>
+        <div class="stfr-toolbar">
+          <button id="stfr-toggle-find" type="button">찾기 / 바꾸기 (Ctrl+H)</button>
+          <button id="stfr-selall" type="button">전체 선택</button>
+          <button id="stfr-copy" type="button">전체 복사</button>
+          <button id="stfr-save" type="button">TXT 저장</button>
+          <button id="stfr-clear" type="button">내용 지우기</button>
         </div>
+        <div id="stfr-findbox" class="stfr-find">
+          <div class="stfr-cols">
+            <div class="stfr-col"><label for="stfr-find">찾을 내용</label><textarea id="stfr-find" rows="2" placeholder="찾을 문장을 입력" spellcheck="false"></textarea></div>
+            <div class="stfr-col"><label for="stfr-replace">바꿀 내용</label><textarea id="stfr-replace" rows="2" placeholder="교체할 문장을 입력" spellcheck="false"></textarea></div>
+          </div>
+          <div class="stfr-row">
+            <label class="stfr-check"><input id="stfr-case" type="checkbox"> 대소문자 구분</label>
+            <button id="stfr-next" type="button">다음 찾기</button>
+            <button id="stfr-one" type="button">하나 바꾸기</button>
+            <button id="stfr-all" type="button">모두 바꾸기</button>
+            <button id="stfr-undo" type="button">교체 취소</button>
+            <span id="stfr-count" role="status"></span>
+          </div>
+        </div>
+        <div class="stfr-editorwrap"><textarea id="stfr-editor" spellcheck="false" placeholder="여기에 텍스트를 붙여넣거나 입력하세요."></textarea></div>
+        <div class="stfr-foot"><span id="stfr-info"></span><span>내용은 현재 브라우저에만 임시 보관됩니다. 복사하거나 TXT로 저장하세요.</span></div>
       </section>`);
-    document.addEventListener('focusin', (event) => { if (editable(event.target)) lastFocused = event.target; });
+
+    editor().value = saved;
+    updateInfo();
+
     ui('launch').addEventListener('click', () => { if (!suppressClick) toggle(); });
     enableDrag(ui('launch'));
     applyFloating();
     window.addEventListener('resize', applyFloating);
     window.addEventListener('orientationchange', () => setTimeout(applyFloating, 300));
     mountMenus();
+
     ui('close').addEventListener('click', () => toggle(false));
-    ui('next').addEventListener('click', findNext);
-    ui('one').addEventListener('click', () => apply(false));
-    ui('all').addEventListener('click', () => apply(true));
+    ui('toggle-find').addEventListener('click', () => toggleFind());
+    ui('selall').addEventListener('click', selectAll);
+    ui('copy').addEventListener('click', copyAll);
+    ui('save').addEventListener('click', saveTxt);
+    ui('clear').addEventListener('click', clearAll);
+    ui('next').addEventListener('click', () => findNext());
+    ui('one').addEventListener('click', replaceOne);
+    ui('all').addEventListener('click', replaceAll);
     ui('undo').addEventListener('click', undo);
-    ['find', 'replace', 'scope', 'case'].forEach(id => ui(id).addEventListener('input', updateCount));
-    ui('scope').addEventListener('change', updateCount);
+    ui('editor').addEventListener('input', onEditorChange);
+    ['find', 'case'].forEach(id => ui(id).addEventListener('input', updateCount));
+    ui('case').addEventListener('change', updateCount);
+
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !ui('panel').hidden) { toggle(false); return; }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'h' && !event.altKey) {
-        event.preventDefault(); event.stopPropagation(); toggle(true);
+      const panel = ui('panel');
+      if (!panel.hidden && event.key === 'Escape') { toggle(false); return; }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'h') {
+        event.preventDefault(); event.stopPropagation();
+        if (panel.hidden) toggle(true);
+        toggleFind(true);
+        ui('find').focus(); ui('find').select();
       }
     }, true);
-    console.info('[ST Find Replace] Loaded');
+    console.info('[ST Text Editor] Loaded');
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
