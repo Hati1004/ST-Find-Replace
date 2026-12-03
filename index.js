@@ -9,6 +9,111 @@
   const $ = (selector) => document.querySelector(selector);
   const ui = (part) => $(`#${ID}-${part}`);
 
+  // ---- 설정 저장 (브라우저 localStorage, 실패해도 동작) ----
+  const LS_KEY = 'stfr_settings';
+  const defaultPrefs = () => ({ floating: true, pos: null });
+  function loadPrefs() {
+    try { return Object.assign(defaultPrefs(), JSON.parse(localStorage.getItem(LS_KEY) || '{}')); }
+    catch { return defaultPrefs(); }
+  }
+  function savePrefs() { try { localStorage.setItem(LS_KEY, JSON.stringify(prefs)); } catch { /* ignore */ } }
+  let prefs = loadPrefs();
+  let suppressClick = false;
+
+  // ---- 떠 있는 버튼: 화면 안으로 항상 보정 + 드래그 이동 ----
+  function applyFloating() {
+    const btn = ui('launch');
+    if (!btn) return;
+    btn.hidden = !prefs.floating;
+    const w = btn.offsetWidth || 44, h = btn.offsetHeight || 44;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const p = prefs.pos || { fx: 1, fy: 0.55 };
+    const left = Math.min(Math.max(4, p.fx * (vw - w)), Math.max(4, vw - w - 4));
+    const top = Math.min(Math.max(48, p.fy * (vh - h)), Math.max(48, vh - h - 4));
+    Object.assign(btn.style, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto' });
+  }
+  function enableDrag(btn) {
+    let start = null, moved = false;
+    btn.addEventListener('pointerdown', (e) => {
+      start = { x: e.clientX, y: e.clientY, l: btn.offsetLeft, t: btn.offsetTop };
+      moved = false;
+      try { btn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    });
+    btn.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      moved = true;
+      const w = btn.offsetWidth, h = btn.offsetHeight;
+      const left = Math.min(Math.max(4, start.l + dx), window.innerWidth - w - 4);
+      const top = Math.min(Math.max(4, start.t + dy), window.innerHeight - h - 4);
+      btn.style.left = `${left}px`; btn.style.top = `${top}px`;
+      btn.style.right = 'auto'; btn.style.bottom = 'auto';
+    });
+    const end = () => {
+      if (!start) return;
+      const wasMoved = moved;
+      start = null;
+      if (!wasMoved) return;
+      const w = btn.offsetWidth, h = btn.offsetHeight;
+      prefs.pos = {
+        fx: btn.offsetLeft / Math.max(1, window.innerWidth - w),
+        fy: btn.offsetTop / Math.max(1, window.innerHeight - h),
+      };
+      savePrefs();
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 80);
+    };
+    btn.addEventListener('pointerup', end);
+    btn.addEventListener('pointercancel', end);
+  }
+
+  // ---- 마법봉(확장) 메뉴 항목 ----
+  function addWandMenu() {
+    if ($('#stfr-wand')) return true;
+    const menu = $('#extensionsMenu');
+    if (!menu) return false;
+    menu.insertAdjacentHTML('beforeend',
+      `<div id="stfr-wand" class="list-group-item flex-container flexGap5" title="찾기 및 바꾸기">
+         <div class="fa-solid fa-magnifying-glass extensionsMenuExtensionButton"></div><span>찾기/바꾸기</span>
+       </div>`);
+    $('#stfr-wand').addEventListener('click', () => toggle(true));
+    return true;
+  }
+
+  // ---- 확장 설정 패널 ----
+  function addSettings() {
+    if ($('#stfr-settings')) return true;
+    const host = $('#extensions_settings2') || $('#extensions_settings');
+    if (!host) return false;
+    host.insertAdjacentHTML('beforeend',
+      `<div id="stfr-settings" class="extension_container">
+         <div class="inline-drawer">
+           <div class="inline-drawer-toggle inline-drawer-header">
+             <b>찾기 / 바꾸기</b>
+             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+           </div>
+           <div class="inline-drawer-content">
+             <div class="flex-container">
+               <div id="stfr-open" class="menu_button menu_button_icon"><i class="fa-solid fa-magnifying-glass"></i><span>열기</span></div>
+               <div id="stfr-reset" class="menu_button menu_button_icon"><i class="fa-solid fa-arrows-rotate"></i><span>버튼 위치 초기화</span></div>
+             </div>
+             <label class="checkbox_label"><input id="stfr-floating" type="checkbox"><span>떠 있는 버튼 표시</span></label>
+           </div>
+         </div>
+       </div>`);
+    const cb = ui('floating');
+    cb.checked = !!prefs.floating;
+    cb.addEventListener('change', () => { prefs.floating = cb.checked; savePrefs(); applyFloating(); });
+    ui('open').addEventListener('click', () => toggle(true));
+    ui('reset').addEventListener('click', () => { prefs.pos = null; prefs.floating = true; cb.checked = true; savePrefs(); applyFloating(); notify('버튼 위치를 초기화했어요.', 'success'); });
+    return true;
+  }
+  function mountMenus(tries = 0) {
+    const a = addWandMenu(), b = addSettings();
+    if ((!a || !b) && tries < 20) setTimeout(() => mountMenus(tries + 1), 500);
+  }
+
   function notify(message, type = 'info') {
     if (window.toastr?.[type]) window.toastr[type](message, '찾기 / 바꾸기');
     else console.log(`[ST Find Replace] ${message}`);
@@ -208,7 +313,7 @@
   function init() {
     if (ui('panel')) return;
     document.body.insertAdjacentHTML('beforeend', `
-      <button id="stfr-launch" type="button" title="찾기 및 바꾸기 (Ctrl+H)">찾기/바꾸기</button>
+      <button id="stfr-launch" type="button" title="찾기 및 바꾸기 (Ctrl+H)" aria-label="찾기 및 바꾸기"><i class="fa-solid fa-magnifying-glass"></i></button>
       <section id="stfr-panel" role="dialog" aria-label="찾기 및 바꾸기" hidden>
         <div class="stfr-head"><strong>찾기 및 바꾸기</strong><button id="stfr-close" type="button" aria-label="닫기">×</button></div>
         <div class="stfr-body">
@@ -225,7 +330,12 @@
         </div>
       </section>`);
     document.addEventListener('focusin', (event) => { if (editable(event.target)) lastFocused = event.target; });
-    ui('launch').addEventListener('click', () => toggle());
+    ui('launch').addEventListener('click', () => { if (!suppressClick) toggle(); });
+    enableDrag(ui('launch'));
+    applyFloating();
+    window.addEventListener('resize', applyFloating);
+    window.addEventListener('orientationchange', () => setTimeout(applyFloating, 300));
+    mountMenus();
     ui('close').addEventListener('click', () => toggle(false));
     ui('next').addEventListener('click', findNext);
     ui('one').addEventListener('click', () => apply(false));
